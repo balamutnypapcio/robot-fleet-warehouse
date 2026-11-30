@@ -5,6 +5,7 @@ from fleet.state import Mode, Order, RobotState, SystemState
 from verification.monitors import find_deadlock
 from verification.reachability import (
     CAPACITY,
+    can_finish,
     explore,
     ignore_battery,
     mini_instance,
@@ -96,3 +97,18 @@ def test_trace_leads_from_s0_to_the_state():
     for e in trace(ex, k):
         s = dict(successors(s, model, use_safe=True))[e]
     assert s == ex.states[k]
+
+
+def test_with_safe_the_small_instance_is_safe_and_can_always_finish():
+    model, s0 = mini_instance(n_robots=3, n_orders=2)
+    ex = explore(s0, model, use_safe=True)
+    assert ex.collision is None
+    assert ex.deadlock is None
+    assert all(can_finish(ex, model, total_orders=2))
+
+
+def test_a_deadlock_state_cannot_finish():
+    model, _ = mini_instance(n_robots=4, n_orders=0)
+    ex = explore(NEAR_DEADLOCK, model, use_safe=False)
+    assert ex.deadlock is not None
+    assert not can_finish(ex, model, total_orders=3)[ex.deadlock]
