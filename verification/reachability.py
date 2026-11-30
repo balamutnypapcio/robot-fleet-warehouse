@@ -49,6 +49,7 @@ from fleet.routes import build_routes
 from fleet.safety import safe
 from fleet.state import Order, SystemState, initial_state
 from fleet.transitions import next_state
+from sim.simulator import is_final
 from verification.monitors import check_collision, find_deadlock
 
 LAYOUTS = Path(__file__).resolve().parents[1] / "layouts"
@@ -172,3 +173,21 @@ def trace(ex: Exploration, k: int) -> list[Event]:
         evets.append(e)
     evets.reverse()
     return evets
+
+
+def can_finish(ex: Exploration, model: Model, total_orders: int) -> list[bool]:
+    """For every state, whether s_fin can still be reached from it (BFS backwards from s_fin)."""
+    before: list[list[int]] = [[] for _ in ex.states]
+    for k, nxt in enumerate(ex.successors):
+        for j in nxt:
+            before[j].append(k)
+    ok = [is_final(s, total_orders, model) for s in ex.states]
+    queue = [k for k in range(len(ok)) if ok[k]]
+    i = 0
+    while i < len(queue):
+        for k in before[queue[i]]:
+            if not ok[k]:
+                ok[k] = True
+                queue.append(k)
+        i += 1
+    return ok
