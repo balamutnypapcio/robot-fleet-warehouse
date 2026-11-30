@@ -1,0 +1,50 @@
+1) Without safe(): BFS until the first deadlock (4 robots, 4 orders)
+   706294 states found in 173.0 s
+   deadlock reached after 34 events (shortest counterexample):
+      1. assign   robot 0 <- order 0 ((1, 3) -> (3, 0))
+      2. assign   robot 1 <- order 1 ((3, 3) -> (3, 0))
+      3. assign   robot 2 <- order 3 ((3, 3) -> (3, 0))
+      4. assign   robot 3 <- order 2 ((1, 3) -> (3, 0))
+      5. dispatch robot 1 -> goal (3, 3)
+      6. dispatch robot 3 -> goal (1, 3)
+      7. move     robot 1 -> (2, 1)
+      8. move     robot 1 -> (3, 1)
+      9. move     robot 1 -> (3, 2)
+     10. move     robot 1 -> (3, 3)
+     11. move     robot 3 -> (1, 2)
+     12. move     robot 3 -> (1, 3)
+     13. load     robot 1
+     14. load     robot 3
+     15. dispatch robot 3 -> goal (3, 0)
+     16. move     robot 3 -> (1, 2)
+     17. dispatch robot 0 -> goal (1, 3)
+     18. move     robot 3 -> (1, 1)
+     19. move     robot 3 -> (2, 1)
+     20. move     robot 0 -> (1, 1)
+     21. move     robot 3 -> (3, 1)
+     22. move     robot 0 -> (2, 1)
+     23. move     robot 3 -> (3, 0)
+     24. unload   robot 3
+     25. dispatch robot 3 -> goal (2, 0)
+     26. move     robot 3 -> (3, 1)
+     27. dispatch robot 1 -> goal (3, 0)
+     28. move     robot 1 -> (3, 2)
+     29. dispatch robot 2 -> goal (3, 3)
+     30. move     robot 1 -> (2, 2)
+     31. move     robot 2 -> (1, 1)
+     32. move     robot 3 -> (3, 2)
+     33. move     robot 0 -> (3, 1)
+     34. move     robot 2 -> (2, 1)
+   circular wait 0 -> 3 -> 1 -> 2 -> 0
+.   P1  #   P2
+K2  v   R1  R3
+K1  >   R2  R0
+.   C1  C2  D1
+
+2) With safe(): every reachable state (4 robots, 4 orders)
+   2922299 states, 8644404 transitions, 937.2 s
+   collision state reachable:          no
+   deadlock state reachable:           no
+   states from which s_fin is lost:    0  (2.7 s)
+
+result: OK, safe() keeps the system safe and non-blocking

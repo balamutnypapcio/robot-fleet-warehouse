@@ -80,8 +80,7 @@ python -m verification.reachability --robots 3 --orders 2   # exhaustive reachab
 python -m verification.reachability                         # 4 robots, 4 orders: ~20 min, ~3 GB RAM
 ```
 
-The output of the full run is in [`docs/reachability_4x4.txt`](docs/reachability_4x4.txt).
-
+The output of the full run is in [`docs/results/reachability_4x4.txt`](docs/results/reachability_4x4.txt).
 
 ## Workflow
 
