@@ -26,7 +26,8 @@ the number of states small, the search uses these reductions:
              robot can always arrive, and arriving earlier only frees a cell sooner
 """
 
-from dataclasses import replace
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from fleet.events import (
@@ -48,6 +49,7 @@ from fleet.routes import build_routes
 from fleet.safety import safe
 from fleet.state import Order, SystemState, initial_state
 from fleet.transitions import next_state
+from verification.monitors import check_collision, find_deadlock
 
 LAYOUTS = Path(__file__).resolve().parents[1] / "layouts"
 CAPACITY = 1000  # "battery ignored": far more than any route of mini layout requires
@@ -110,3 +112,63 @@ def successors(s: SystemState, model: Model, use_safe: bool) -> list[tuple[Event
             t = next_state(t, Arrive(e.robot), model)
         result.append((e, ignore_battery(t, model.capacity)))
     return result
+
+
+@dataclass
+class Exploration:
+    """Result of explore. States are numbered in BFS order: states[0] is s0."""
+
+    states: list[SystemState]
+    parent: list[tuple[int, Event] | None]  # how BFS first reached each state (None for s0)
+    successors: list[list[int]]  # numbers of the next states of every expanded state
+    deadlock: int | None  # the first state with a circular wait, the closest one to s0
+    collision: int | None  # the first state in which two robots share a cell
+    seconds: float
+
+
+def explore(
+    s0: SystemState, model: Model, use_safe: bool, stop_at_deadlock: bool = False
+) -> Exploration:
+    """BFS over every state reachable from s0.
+
+    The list of states is also the BFS queue: state k is expanded when k reaches it, and new
+    states are appended at the end. With stop_at_deadlock the search ends at the first deadlock.
+    """
+    start = time.perf_counter()
+    number = {s0: 0}
+    states = [s0]
+    parent: list[tuple[int, Event] | None] = [None]
+    succ = []
+    deadlock = None
+    collision = None
+    k = 0
+    while k < len(states):
+        s = states[k]
+        if collision is None and check_collision(s):
+            collision = k
+        if deadlock is None and find_deadlock(s, model):
+            deadlock = k
+            if stop_at_deadlock:
+                break
+        nxt = []
+        for e, t in successors(s, model, use_safe):
+            j = number.get(t)
+            if j is None:
+                j = len(states)
+                number[t] = j
+                states.append(t)
+                parent.append((k, e))
+            nxt.append(j)
+        succ.append(nxt)
+        k += 1
+    return Exploration(states, parent, succ, deadlock, collision, time.perf_counter() - start)
+
+
+def trace(ex: Exploration, k: int) -> list[Event]:
+    """The events from s0 to state k, following the parents back (a shortest path)."""
+    evets = []
+    while ex.parent[k] is not None:
+        k, e = ex.parent[k]
+        evets.append(e)
+    evets.reverse()
+    return evets
