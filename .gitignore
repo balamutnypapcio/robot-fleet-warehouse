@@ -21,3 +21,12 @@ log/
 .vscode/
 .idea/
 .DS_Store
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls

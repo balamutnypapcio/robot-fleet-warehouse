@@ -15,7 +15,8 @@ supervisor, discrete-event simulator, safety verification and (later) a ROS 2 / 
 | `experiments/`   | KPI logging and policy comparison experiments                         |
 | `layouts/`       | Warehouse layout files                                                |
 | `tests/`         | Pytest test suite                                                     |
-| `docs/`          | Reports and formal model write-up                                     |
+| `scenarios/`     | Scenario files for `python -m sim.run`                                |
+| `docs/`          | `proposal/` (M1), `formal_model/`, `m2_report/` (M2), `results/`     |
 | `ros2_ws/`       | ROS 2 workspace (added later)                                         |
 
 > **Architecture rule:** `fleet/` must not import anything time-, graphics- or ROS-related.
@@ -81,6 +82,17 @@ python -m verification.reachability                         # 4 robots, 4 orders
 ```
 
 The output of the full run is in [`docs/results/reachability_4x4.txt`](docs/results/reachability_4x4.txt).
+
+## M2 report
+
+The interim report is [`docs/m2_report/m2_report.tex`](docs/m2_report/m2_report.tex) (compile it
+in `docs/m2_report/`, e.g. `pdflatex m2_report.tex` twice). Its numbers and figures come from:
+
+```bash
+python -m verification.reachability     > docs/results/reachability_4x4.txt
+python -m experiments.monitor_runs      > docs/results/monitor_runs.txt
+python -m experiments.m2_kpis           # docs/results/m2_kpis.txt, docs/m2_report/figures/kpis.pdf
+```
 
 ## Workflow
 
