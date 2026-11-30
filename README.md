@@ -72,6 +72,16 @@ python experiments/animate.py --replay experiments/demo_log.csv   # animate a sa
 The CSV log (`write_csv` / `read_csv` in `sim/simulator.py`) has the columns
 `time,event,robot,cell,order,delivery,created_at` and holds enough to rebuild every event.
 
+## Verification
+
+```bash
+python -m experiments.monitor_runs                          # monitors S1-S3 on long random runs (#11)
+python -m verification.reachability --robots 3 --orders 2   # exhaustive reachability, quick (#12)
+python -m verification.reachability                         # 4 robots, 4 orders: ~20 min, ~3 GB RAM
+```
+
+The output of the full run is in [`docs/reachability_4x4.txt`](docs/reachability_4x4.txt).
+
 
 ## Workflow
 
