@@ -26,6 +26,7 @@ the number of states small, the search uses these reductions:
              robot can always arrive, and arriving earlier only frees a cell sooner
 """
 
+import argparse
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -33,6 +34,7 @@ from pathlib import Path
 from fleet.events import (
     CONTROLLABLE,
     Arrive,
+    Assign,
     Charge,
     Charged,
     Dispatch,
@@ -44,7 +46,7 @@ from fleet.events import (
     Unloaded,
 )
 from fleet.guards import Model, enabled_events
-from fleet.layout import load_layout
+from fleet.layout import load_layout, render
 from fleet.routes import build_routes
 from fleet.safety import safe
 from fleet.state import Order, SystemState, initial_state
@@ -191,3 +193,67 @@ def can_finish(ex: Exploration, model: Model, total_orders: int) -> list[bool]:
                 queue.append(k)
         i += 1
     return ok
+
+
+def describe(e: Event) -> str:
+    """Short text of an event for the printed trace."""
+    match e:
+        case Assign(robot=i, order=o):
+            return f"assign   robot {i} <- order {o.id} ({o.pickup} -> {o.delivery})"
+        case Dispatch(robot=i, goal=g):
+            return f"dispatch robot {i} -> goal {g}"
+        case Enter(robot=i, cell=v):
+            return f"move     robot {i} -> {v}"
+        case _:
+            return f"{type(e).__name__.lower():8} robot {e.robot}"
+
+
+def picture(s: SystemState, model: Model) -> str:
+    """The layout with robot numbers R0, R1, ... on the cells they hold."""
+    robots = {r.held[0]: f"R{i}" for i, r in enumerate(s.robots)}
+    return render(model.layout, robots)
+
+
+def without_safe(n_robots: int, n_orders: int) -> None:
+    model, s0 = mini_instance(n_robots, n_orders)
+    print(f"1) Without safe(): BFS until the first deadlock ({n_robots} robots, {n_orders} orders)")
+    ex = explore(s0, model, use_safe=False, stop_at_deadlock=True)
+    print(f"   {len(ex.states)} states found in {ex.seconds:.1f} s")
+    if ex.deadlock is None:
+        print("   no deadlock is reachable")
+        return
+    events = trace(ex, ex.deadlock)
+    print(f"   deadlock reached after {len(events)} events (shortest counterexample):")
+    for n, e in enumerate(events, start=1):
+        print(f"   {n:4}. {describe(e)}")
+    dead = ex.states[ex.deadlock]
+    print("   " + find_deadlock(dead, model)[0].message)
+    print(picture(dead, model))
+
+
+def with_safe(n_robots: int, n_orders: int) -> bool:
+    model, s0 = mini_instance(n_robots, n_orders)
+    print(f"\n2) With safe(): every reachable state ({n_robots} robots, {n_orders} orders)")
+    ex = explore(s0, model, use_safe=True)
+    edges = sum(len(nxt) for nxt in ex.successors)
+    print(f"   {len(ex.states)} states, {edges} transitions, {ex.seconds:.1f} s")
+    start = time.perf_counter()
+    stuck = can_finish(ex, model, n_orders).count(False)
+    print(f"   collision state reachable:          {'YES' if ex.collision is not None else 'no'}")
+    print(f"   deadlock state reachable:           {'YES' if ex.deadlock is not None else 'no'}")
+    print(f"   states from which s_fin is lost:    {stuck}  ({time.perf_counter() - start:.1f} s)")
+    return ex.collision is None and ex.deadlock is None and stuck == 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--robots", type=int, default=4, help="1 to 4 robots")
+    parser.add_argument("--orders", type=int, default=4, help="size of the batch of orders")
+    args = parser.parse_args()
+    without_safe(args.robots, args.orders)
+    ok = with_safe(args.robots, args.orders)
+    print("\nresult: " + ("OK, safe() keeps the system safe and non-blocking" if ok else "FAILED"))
+
+
+if __name__ == "__main__":
+    main()
