@@ -1,0 +1,394 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing}
+\usepackage{booktabs,tabularx}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage[htt]{hyphenat}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=1pt,topsep=2pt}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\emergencystretch}{3em}
+
+\newfloat{algo}{tbp}{loa}
+\floatname{algo}{Algorithm}
+
+\newcommand{\ev}[1]{\mathsf{#1}}
+\newcommand{\md}[1]{\textsc{#1}}
+\newcommand{\EF}{\mathrm{EF}}
+\newcommand{\pos}{\mathrm{pos}}
+\newcommand{\nxt}{\mathrm{next}}
+\newcommand{\rest}{\mathrm{rest}}
+\newcommand{\Bf}{\mathcal{B}}
+\newcommand{\nil}{\bot}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% layout drawing helpers (1 unit = 1 cell), as in the proposal
+\definecolor{laneC}{gray}{0.93}
+\definecolor{rackC}{RGB}{110,110,118}
+\definecolor{pickC}{RGB}{120,190,120}
+\definecolor{dropC}{RGB}{240,160,80}
+\definecolor{chgC}{RGB}{110,160,230}
+\definecolor{parkC}{RGB}{200,220,245}
+\definecolor{xingC}{RGB}{250,225,120}
+\definecolor{robotC}{RGB}{200,40,40}
+\newcommand{\cell}[3]{\fill[#3] (#1,#2) rectangle ++(1,1);}
+\newcommand{\aR}[2]{\draw[-{Stealth[length=1.3mm]},black!45] (#1+0.22,#2+0.5)--(#1+0.78,#2+0.5);}
+\newcommand{\aL}[2]{\draw[-{Stealth[length=1.3mm]},black!45] (#1+0.78,#2+0.5)--(#1+0.22,#2+0.5);}
+\newcommand{\aU}[2]{\draw[-{Stealth[length=1.3mm]},black!45] (#1+0.5,#2+0.22)--(#1+0.5,#2+0.78);}
+\newcommand{\aD}[2]{\draw[-{Stealth[length=1.3mm]},black!45] (#1+0.5,#2+0.78)--(#1+0.5,#2+0.22);}
+\newcommand{\robot}[3]{\node[circle,fill=robotC,text=white,inner sep=0pt,minimum size=4.6mm,font=\tiny\bfseries] at (#1+0.5,#2+0.5) {#3};}
+\newcommand{\lbl}[3]{\node[font=\scriptsize\bfseries] at (#1+0.5,#2+0.5) {#3};}
+% the reduced layout mini.yaml without robots
+\newcommand{\minimap}{%
+  \cell{1}{3}{pickC} \cell{2}{3}{rackC} \cell{3}{3}{pickC}
+  \cell{0}{2}{parkC} \cell{1}{2}{laneC} \cell{2}{2}{xingC} \cell{3}{2}{laneC}
+  \cell{0}{1}{parkC} \cell{1}{1}{laneC} \cell{2}{1}{xingC} \cell{3}{1}{laneC}
+  \cell{1}{0}{chgC} \cell{2}{0}{chgC} \cell{3}{0}{dropC}
+  \draw[black!30,line width=0.25pt] (1,3) grid (4,4) (0,1) grid (4,3) (1,0) grid (4,1);
+  \lbl{1}{3}{P1} \lbl{3}{3}{P2} \lbl{3}{0}{D1}}
+
+\begin{document}
+
+\begin{center}
+  {\small Wrocław University of Science and Technology \quad$\cdot$\quad Event-Based Control \quad$\cdot$\quad Interim Report (M2)}\\[8pt]
+  {\Large\bfseries Deadlock-Free Event-Based Coordination of a Mobile Robot Fleet}\\[8pt]
+  Jakub Wilczyński, Nylan Santos, Antoni Piałucha, Maksymilian Tulewicz\\[2pt]
+  {\small Instructor: Gurjinder Singh \qquad November 2026}
+\end{center}
+\hrule
+\vspace{6pt}
+
+\paragraph{Summary.} Milestone M2 (``model verified'') is complete. The model of the proposal is
+implemented and verified on the actual code:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{without} the $\mathit{safe}$ test a deadlock is reachable (shortest trace: 34 events);
+  \item \textbf{with} it, none of the \textbf{2\,922\,299} reachable states of the reduced instance has a
+        collision or a deadlock, and every batch can still be finished from each of them;
+  \item 10 long simulations of the full warehouse (10 robots): \textbf{136\,520} checked states,
+        \textbf{0} violations;
+  \item the baseline policy saturates at \textbf{about 135--140 delivered orders per hour}.
+\end{itemize}
+The ROS~2 / Gazebo part has not started and is the main risk for M3.
+
+% ==================================================================
+\section{Problem and model}
+% ==================================================================
+
+Ten robots serve transport orders in a grid warehouse (Fig.~\ref{fig:layout}). An order arrives at an
+unknown time and asks to bring a load from a pick-up station to a delivery station. A cell holds at
+most one robot. Lanes are one-way, so robots that block each other in a cycle can wait forever
+(\emph{deadlock}). A supervisor reacts to events and decides which robot may do what; it must keep
+the fleet free of collisions, empty batteries and deadlocks.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.5]
+  \fill[black!15] (0.6,0.4) rectangle (16.4,9.4);
+  \foreach \x in {2,...,15} { \cell{\x}{7}{laneC} \cell{\x}{2}{laneC} }
+  \foreach \y in {3,...,6} { \cell{2}{\y}{laneC} \cell{15}{\y}{laneC} \cell{8}{\y}{laneC} \cell{11}{\y}{laneC} }
+  \foreach \p in {(8,7),(11,7),(8,2),(11,2)} { \fill[xingC] \p rectangle ++(1,1); }
+  \foreach \x in {3,...,7,9,10,12,13,14} { \foreach \y in {3,...,6} { \cell{\x}{\y}{rackC} } }
+  \foreach \x in {2,...,15} { \cell{\x}{8}{rackC} }
+  \cell{4}{8}{pickC} \cell{6}{8}{pickC} \cell{9}{8}{pickC} \cell{12}{8}{pickC} \cell{14}{8}{pickC}
+  \foreach \x in {3,...,6} { \cell{\x}{1}{chgC} }
+  \cell{10}{1}{dropC} \cell{12}{1}{dropC} \cell{14}{1}{dropC}
+  \foreach \y in {2,...,7} { \cell{1}{\y}{parkC} }
+  \draw[black!30,line width=0.25pt] (1,1) grid (16,9);
+  \foreach \x in {3,...,15} { \aL{\x}{7} }
+  \aD{2}{7}
+  \foreach \x in {2,...,14} { \aR{\x}{2} }
+  \aU{15}{2}
+  \foreach \y in {3,...,6} { \aD{2}{\y} \aU{15}{\y} \aD{8}{\y} \aU{11}{\y} }
+  \lbl{4}{8}{P1} \lbl{6}{8}{P2} \lbl{9}{8}{P3} \lbl{12}{8}{P4} \lbl{14}{8}{P5}
+  \lbl{10}{1}{D1} \lbl{12}{1}{D2} \lbl{14}{1}{D3}
+  \robot{3}{1}{1} \robot{4}{1}{2} \robot{5}{1}{3} \robot{6}{1}{4}
+  \robot{1}{2}{5} \robot{1}{3}{6} \robot{1}{4}{7} \robot{1}{5}{8} \robot{1}{6}{9} \robot{1}{7}{10}
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (3,0.85)--(7,0.85) node[midway,below=3pt,font=\scriptsize]{chargers};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (10,0.85)--(15,0.85) node[midway,below=3pt,font=\scriptsize]{delivery stations};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (0.85,2)--(0.85,8) node[midway,left=4pt,font=\scriptsize]{parking};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (2,9.15)--(16,9.15) node[midway,above=3pt,font=\scriptsize]{racks with pick-up stations P1--P5};
+\end{tikzpicture}
+\caption{Warehouse $15\times8$ (\code{layouts/warehouse\_15x8.yaml}): 44 one-way lane cells, 4
+intersections (yellow) and 18 dead-end \emph{buffer cells} (stations, chargers, parking). Robots in
+the initial state $s_0$.}
+\label{fig:layout}
+\end{figure}
+
+\paragraph{State.} Robot $i$ has the state $s_i=(H_i,m_i,b_i,o_i,g_i)$: held cells $H_i$ (one cell, or
+two while moving), mode $m_i$ (\md{Idle}, \md{ToPick}, \md{Loading}, \md{Loaded}, \md{ToDrop},
+\md{Unloading}, \md{ToCharge}, \md{Charging}, \md{ToPark}), battery $b_i$ in moves ($B=400$),
+order $o_i$ and reserved goal cell $g_i$. The system state is $s=(s_1,\dots,s_{10},Q,n)$ with the
+order queue $Q$ ($|Q|\le Q_{\max}$) and the number $n$ of delivered orders. In the batch scenario the
+final state $s_{\mathrm{fin}}$ has all orders delivered and all robots idle on a charger or parking place.
+
+\noindent\begin{minipage}{\textwidth}
+\paragraph{Events.} The supervisor controls 6 event types and observes 5 uncontrollable ones:
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+controllable & uncontrollable \\
+\midrule
+$\ev{assign}(i,o)$ -- order to robot & $\ev{order}(o)$ -- new order arrives \\
+$\ev{dispatch}(i,g)$ -- reserve goal cell $g$ & $\ev{arrive}(i)$ -- move finished \\
+$\ev{enter}(i,v)$ -- start moving into cell $v$ & $\ev{loaded}(i)$, $\ev{unloaded}(i)$ -- operation finished \\
+$\ev{load}(i)$, $\ev{unload}(i)$, $\ev{charge}(i)$ -- start operation & $\ev{charged}(i)$ -- battery full \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{minipage}
+
+The enabling function $\EF(s)$ (guards) and $\mathit{next\_state}(s,e)$ are as in the proposal, with
+the three changes below.
+
+\paragraph{Required properties.} In every reachable state:
+\textbf{(S1)} no two robots hold the same cell;
+\textbf{(S2)} every robot can still reach a charger;
+\textbf{(S3)} no circular wait (robots that stand still and each wait for a cell held by the next);
+\textbf{(L)} in the batch scenario $s_{\mathrm{fin}}$ stays reachable.
+
+\paragraph{Changes to the model of the proposal.} Testing found three gaps in the guards; all are
+fixed in the code:
+\begin{enumerate}[leftmargin=*]
+  \item $\ev{assign}$ only to a robot on a charger or parking place. Otherwise a robot on delivery
+        station $d$ could take an order from pick-up $p$ while a loaded robot on $p$ waits for $d$:
+        neither could ever leave.
+  \item $\ev{dispatch}$ to a charger/parking place checks the battery (reach the charger; from a
+        parking place, reach the nearest charger).
+  \item $\ev{charge}$ requires no pending goal, so a robot cannot charge on one port while keeping
+        another one reserved.
+\end{enumerate}
+
+% ==================================================================
+\section{Deadlock avoidance}
+% ==================================================================
+
+(S1) and (S2) follow directly from the guards ($\ev{enter}$ only into a free cell, energy checks in
+$\ev{assign}$ and $\ev{dispatch}$). (S3) does not: on the one-way loop robots following legal routes
+can close a cycle (Fig.~\ref{fig:mini}b). It is enforced by a test in the spirit of the Banker's
+algorithm, with cells as resources and robots as processes. A robot is \emph{active} if it holds a
+lane cell; robots in buffer cells block nobody, because buffer cells are dead ends. $\rest_i$ is the
+part of the route of robot $i$ to its goal that it does not hold yet.
+
+\begin{algo}[H]
+\centering
+\fbox{\begin{minipage}{0.9\textwidth}
+\small
+\textbf{is\_safe\_state}$(s)$
+\begin{enumerate}[label=\arabic*:,leftmargin=2.2em,itemsep=0pt]
+  \item $\mathcal{A}\gets$ active robots; \ $F\gets$ cells not held by robots in $\mathcal{A}$
+  \item \textbf{repeat}: find $j\in\mathcal{A}$ with $\rest_j\subseteq F$ \
+        ($j$ can drive to its goal); remove $j$ from $\mathcal{A}$, add $H_j$ to $F$
+  \item \textbf{until} no such $j$; \ \textbf{return} $\mathcal{A}=\emptyset$
+\end{enumerate}
+\textbf{safe}$(s,e)$ = is\_safe\_state$(\mathit{next\_state}(s,e))$ if $e=\ev{enter}(i,v)$,
+\textbf{true} otherwise.
+\end{minipage}}
+\caption{Deadlock-avoidance test (\code{fleet/safety.py}). The supervisor issues a controllable event
+only if it is enabled and safe; a policy chooses only among such events, so no policy can break
+safety.}
+\label{alg:safe}
+\end{algo}
+
+Only $\ev{enter}$ takes a new cell, so only $\ev{enter}$ is tested; the cost is $O(|R|^2\ell)$
+($\ell$ = longest route), negligible for 10 robots. \textbf{Proof sketch} of (S3):
+\begin{enumerate}[leftmargin=*,label=(\roman*)]
+  \item The greedy loop never needs backtracking: if some order of the active robots lets them finish
+        one by one, the loop finds one.
+  \item Every reachable state is safe: $s_0$ has no active robot; $\ev{enter}$ is tested;
+        $\ev{arrive}$ only frees a cell (the rest of a route is again a route); $\ev{dispatch}$
+        reserves a goal that is on no other route; the other events change no cells.
+  \item In a circular wait every robot waits for an active one. The active robot of the cycle that
+        comes first in the safe order would need a cell held by a later one -- a contradiction.
+\end{enumerate}
+(L) also needs fairness and the aging rule of the policy; it is checked exhaustively in
+Sec.~\ref{sec:verif}. The test is conservative (it assumes each robot drives its whole route at once),
+which may cost throughput but not safety.
+
+% ==================================================================
+\section{Implementation}
+% ==================================================================
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+Part & Result & Issues \\
+\midrule
+Model core (\code{fleet/}) & layout loader, routes, state, 11 events, guards $\EF$, \code{next\_state};
+  pure Python, no time/graphics/ROS, reused unchanged by the simulator and the future ROS~2 node & \#1--\#6 \\
+Supervisor (\code{fleet/}) & $\mathit{safe}$ test, supervisor, baseline policy & \#7, \#8, \#14 \\
+Simulator (\code{sim/}) & discrete-event simulator, Poisson/batch orders, scenario files, CSV log & \#9, \#10 \\
+Animation (\code{experiments/}) & live window, MP4/GIF export, replay of a CSV log & \#13 \\
+Monitors (\code{verification/}) & checks of S1--S3 after every event & \#11 \\
+Reachability (\code{verification/}) & exhaustive search of the reduced instance & \#12 \\
+Tests / CI & 680 pytest tests, ruff, GitHub Actions; every PR needs a review & --- \\
+\bottomrule
+\end{tabularx}
+\caption{Implemented parts (\code{github.com/balamutnypapcio/robot-fleet-warehouse}).}
+\end{table}
+
+\paragraph{Baseline policy.} The first matching rule wins: (1) start loading, unloading or charging;
+(2) assign the oldest order to a robot with enough battery; (3) send a robot with an order to its
+station; (4) send an idle robot to a charger (low battery) or a parking place; (5) cells are granted
+first come, first served. It is the reference for the priority rules R1--R5.
+
+\paragraph{Simulator.} Controllable events take no time; each started action schedules its end event:
+move $U(1.0,1.5)$\,s, load/unload $U(10,20)$\,s, charge $U(300,600)$\,s. A scenario file sets the
+layout, seed, order mode, $Q_{\max}$, battery and durations. Every event is logged and can be
+replayed by the animation.
+
+% ==================================================================
+\section{Verification}\label{sec:verif}
+% ==================================================================
+
+\paragraph{Exhaustive reachability} (\code{verification/reachability.py}). The full model is far too
+big to enumerate, so a reduced instance is used (Fig.~\ref{fig:mini}a): the $4\times4$ layout
+\code{mini.yaml}, 4 robots and 4 orders (P1, P2, P1, P2 $\to$ D1). With 3 orders no deadlock is
+reachable even without $\mathit{safe}$, so 4 is the smallest meaningful batch.
+\begin{itemize}[leftmargin=*]
+  \item A BFS from $s_0$ applies every enabled event (all uncontrollable ones and the controllable ones
+        the supervisor allows) until no new state appears. It uses the real $\EF$,
+        $\mathit{next\_state}$ and $\mathit{safe}$ of the library.
+  \item Collisions and deadlocks are detected by the independent monitors (wait-for graph), not by
+        $\mathit{safe}$. BFS gives the shortest trace to the first deadlock.
+  \item A backward BFS from all final states checks (L).
+  \item Reductions: battery ignored (S2 is checked in the simulations); no trips between two home
+        cells; load/unload/charge and a move end immediately (this does not remove deadlocks).
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Search & states & time & result \\
+\midrule
+without $\mathit{safe}$ & 706\,294 & 173\,s & deadlock after 34 events (Fig.~\ref{fig:mini}b) \\
+with $\mathit{safe}$ & 2\,922\,299 & 937\,s & 0 collisions, 0 deadlocks \\
+backward from $s_{\mathrm{fin}}$ & 8\,644\,404 transitions & 3\,s & $s_{\mathrm{fin}}$ reachable from all states \\
+\bottomrule
+\end{tabular}
+\caption{Reachability on the reduced instance (peak memory 2.7\,GB). Full output:
+\code{docs/results/reachability\_4x4.txt}.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.75,>={Stealth[length=2mm]}]
+  \begin{scope}
+    \minimap
+    \aD{1}{2} \aL{2}{2} \aD{2}{2} \aL{3}{2} \aR{1}{1} \aR{2}{1} \aU{3}{1}
+    \robot{1}{0}{$r_0$} \robot{2}{0}{$r_1$} \robot{0}{1}{$r_2$} \robot{0}{2}{$r_3$}
+    \node[font=\small] at (2,-0.5) {(a) $s_0$};
+  \end{scope}
+  \begin{scope}[shift={(6,0)}]
+    \minimap
+    \robot{3}{1}{$r_0$} \robot{2}{2}{$r_1$} \robot{2}{1}{$r_2$} \robot{3}{2}{$r_3$}
+    \draw[->,thick,robotC] (3.5,1.75)--(3.5,2.25);
+    \draw[->,thick,robotC] (3.25,2.5)--(2.75,2.5);
+    \draw[->,thick,robotC] (2.5,2.25)--(2.5,1.75);
+    \draw[->,thick,robotC] (2.75,1.5)--(3.25,1.5);
+    \node[font=\small] at (2,-0.5) {(b) deadlock after 34 events};
+  \end{scope}
+\end{tikzpicture}
+\caption{Reduced instance \code{mini.yaml} (chargers bottom left, parking on the left). (b) Without
+$\mathit{safe}$ four robots fill the inner loop and each waits for the cell of the next one
+($r_0\to r_3\to r_1\to r_2\to r_0$). With $\mathit{safe}$ the last two $\ev{enter}$ events are not
+issued.}
+\label{fig:mini}
+\end{figure}
+
+\paragraph{Runtime monitors} (\code{experiments/monitor\_runs.py}). After every event of a simulation
+the monitors check S1 (no shared cell), S2 ($b_i\ge$ distance to the nearest charger) and S3 (no cycle
+in the wait-for graph), using only the state, never $\mathit{safe}$. Full warehouse, 10 robots,
+$\mathit{safe}$ on, 10 seeds $\times$ 100 random orders: all runs delivered 100/100 orders and
+ended in $s_{\mathrm{fin}}$; \textbf{136\,520 states checked, 0 violations}. Sanity check: with
+$\mathit{safe}$ off the monitor reports the circular wait $0\to2\to3\to1\to0$ after one move, so the
+detector works. Output: \code{docs/results/monitor\_runs.txt}.
+
+% ==================================================================
+\section{First simulator results}
+% ==================================================================
+
+Scenario \code{scenarios/default.yaml}: full warehouse, 10 robots, baseline policy, $B=400$,
+$Q_{\max}=20$, one hour, Poisson arrivals with rate $\lambda$ and uniformly drawn stations, 3 seeds
+per rate (\code{experiments/m2\_kpis.py}). Throughput = delivered orders per hour; lead time = order
+creation $\to$ end of unloading.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+offered [orders/h] & arrived & delivered & mean lead time [s] & max lead time [s] \\
+\midrule
+36  & 31.0  & 29.7  & 81.6  & 128.7 \\
+72  & 71.7  & 68.7  & 92.9  & 248.2 \\
+108 & 110.7 & 107.3 & 117.4 & 360.5 \\
+144 & 147.3 & 131.3 & 237.3 & 799.4 \\
+180 & 159.3 & 134.3 & 506.5 & 1131.5 \\
+288 & 163.0 & 138.7 & 950.0 & 2151.2 \\
+\bottomrule
+\end{tabular}
+\caption{Baseline policy, means over 3 seeds (max lead time: maximum over the runs).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/kpis.pdf}
+\caption{Throughput and lead time against the offered load.}
+\end{figure}
+
+\begin{itemize}[leftmargin=*]
+  \item Up to about 110 orders/h everything is delivered, mean lead time 80--120\,s (of which
+        20--40\,s loading and unloading, the rest driving).
+  \item The baseline policy saturates at \textbf{about 135--140 orders/h}: the queue fills up and the
+        lead time grows to 950\,s on average (underestimated: orders still waiting at the end are not
+        counted).
+  \item At saturation about 3 of 10 robots are charging at any time (23--27 charges/h of 300--600\,s),
+        one of the limits of the throughput.
+  \item Batch of 30 orders: all delivered, $s_{\mathrm{fin}}$ reached after \textbf{1347\,s}
+        (mean lead time 437\,s, max 750\,s).
+\end{itemize}
+These numbers are the reference for the priority rules R1--R5 (cell priorities, ``do not block the
+box'', nearest-robot assignment, opportunistic charging, station clearing).
+
+% ==================================================================
+\section{Status and next steps}
+% ==================================================================
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+Task (proposal) & State at M2 & Issues \\
+\midrule
+T2 Formal model & done, three guard changes & \#4--\#6 \\
+T3 Safety & $\mathit{safe}$ implemented and proved & \#7, \#14 \\
+T4 Core, simulator, verification & done & \#1--\#3, \#8--\#13 \\
+T8 Policies, experiments & baseline and first KPIs; R1--R5 and KPI logging next & \#16--\#18 \\
+T5--T7 Gazebo, ROS~2 nodes & not started & \#19--\#23 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent For M3 (11 December 2026) the team focuses on ROS~2 / Gazebo, the main risk: workspace and
+messages (\#19), Gazebo world generated from the layout file (\#20), robots with cell-to-cell motion
+(\#21), the \code{fleet\_supervisor} node running the unchanged \code{fleet/} core (\#22) and a demo
+with 10 robots (\#23). In parallel: priority rules R1--R5 (\#16) and full KPI logging (\#17) for the
+policy comparison in M4 (\#18).
+
+\paragraph{Reproduction.} Code: Git tag \code{m2}. Results: \code{pytest},
+\code{python -m verification.reachability} (about 20\,min), \code{python -m experiments.monitor\_runs},
+\code{python -m experiments.m2\_kpis}.
+
+\end{document}
