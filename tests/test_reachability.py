@@ -2,7 +2,15 @@ from dataclasses import replace
 
 from fleet.events import Assign, Enter, Load
 from fleet.state import Mode, Order, RobotState, SystemState
-from verification.reachability import CAPACITY, ignore_battery, mini_instance, successors
+from verification.monitors import find_deadlock
+from verification.reachability import (
+    CAPACITY,
+    explore,
+    ignore_battery,
+    mini_instance,
+    successors,
+    trace,
+)
 
 P1, P2, D1 = (1, 3), (3, 3), (3, 0)
 C1, C2, K1, K2 = (1, 0), (2, 0), (0, 1), (0, 2)
@@ -56,3 +64,35 @@ def test_a_move_ends_at_once():
     [(e, t)] = successors(s, model, use_safe=True)
     assert e == Enter(0, (1, 2))
     assert t.robots[0].held == ((1, 2),)
+
+
+# explore, trace and can_finish
+
+# four robots next to the inner loop (2,2) -> (2,1) -> (3,1) -> (3,2): one move of robot 0
+# into (2,1) closes the circle (the sanity check of experiments/monitor_runs.py)
+NEAR_DEADLOCK = SystemState(
+    robots=(
+        robot((1, 1), Mode.TO_DROP, Order(3, P1, D1, 0.0), D1),
+        robot((2, 2), Mode.TO_CHARGE, None, C2),
+        robot((3, 1), Mode.TO_PICK, Order(2, P2, D1, 0.0), P2),
+        robot((3, 2), Mode.TO_PICK, Order(1, P1, D1, 0.0), P1),
+    )
+)
+
+
+def test_without_safe_the_shortest_trace_to_a_deadlock_is_found():
+    model, _ = mini_instance(n_robots=4, n_orders=0)
+    ex = explore(NEAR_DEADLOCK, model, use_safe=False, stop_at_deadlock=True)
+    assert ex.deadlock is not None
+    assert trace(ex, ex.deadlock) == [Enter(0, (2, 1))]
+    assert find_deadlock(ex.states[ex.deadlock], model)
+
+
+def test_trace_leads_from_s0_to_the_state():
+    model, s0 = mini_instance(n_robots=3, n_orders=1)
+    ex = explore(s0, model, use_safe=True)
+    k = len(ex.states) - 1  # the state found last, the farthest one
+    s = s0
+    for e in trace(ex, k):
+        s = dict(successors(s, model, use_safe=True))[e]
+    assert s == ex.states[k]
