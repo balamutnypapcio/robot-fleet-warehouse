@@ -3,8 +3,9 @@
     python -m sim.run scenarios/default.yaml
     python -m sim.run scenarios/default.yaml --seed 7 --out log.csv
     python -m sim.run scenarios/default.yaml --plot-orders [orders.png]
+    python -m sim.run scenarios/default.yaml --policy proposed --out proposed.csv
 
---seed overrides the seed of the scenario file; --out writes the event log as CSV
+--seed and --policy override the scenario file; --out writes the event log as CSV
 (see sim.simulator.write_csv); --plot-orders plots the distribution of the generated orders
 (see sim.orders). The exit code is 1 if a batch run does not reach s_fin.
 """
@@ -30,6 +31,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("scenario", type=Path, help="scenario YAML file")
     parser.add_argument("--seed", type=int, help="override the seed of the scenario file")
+    parser.add_argument(
+        "--policy", choices=["baseline", "proposed"], help="override the policy of the file"
+    )
     parser.add_argument("--out", type=Path, help="write the event log to this CSV file")
     parser.add_argument(
         "--plot-orders",
@@ -54,6 +58,7 @@ def summary(sc: Scenario, result: Result, orders: list[Order]) -> str:
             f"scenario:   {sc.name}  [{sc.layout.name}]",
             f"mode:       {mode}",
             f"seed:       {sc.seed}",
+            f"policy:     {sc.policy}",
             f"orders:     {len(orders)} generated, {arrived} arrived, "
             f"{s.delivered} delivered, {len(s.queue)} in queue",
             f"sim time:   {result.time:.1f} s, {len(result.log)} events",
@@ -66,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     sc = load_scenario(args.scenario)
     if args.seed is not None:
         sc = dataclasses.replace(sc, seed=args.seed)
+    if args.policy is not None:
+        sc = dataclasses.replace(sc, policy=args.policy)
     result, orders = run_scenario(sc)
 
     print(summary(sc, result, orders))

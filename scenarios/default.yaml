@@ -22,8 +22,10 @@ battery:
   capacity: 400  # B: full battery
   reserve: 3  # b_res: safety reserve kept by feas
 
-policy:  # the baseline policy
+policy:
+  name: baseline  # baseline | proposed (priority rules, issue #16)
   b_low: 100  # below this a robot gets no orders and goes charging
+  b_opp: 200  # proposed only: idle robots below this charge when a charger is free
 
 durations:  # [low, high]; each duration is drawn uniformly from its range
   move: [1.0, 1.5]  # one cell

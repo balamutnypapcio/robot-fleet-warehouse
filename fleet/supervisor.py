@@ -29,7 +29,7 @@ from fleet.events import (
 )
 from fleet.guards import Model, enabled_events
 from fleet.safety import safe
-from fleet.state import Mode, SystemState
+from fleet.state import Mode, SystemState, pos
 from fleet.transitions import next_state
 
 
@@ -108,8 +108,8 @@ class BaselinePolicy:
         self.moves_count = 0
         self.waiting = {}
 
-    def choose(self, s: SystemState, candidates: list[Event], model: Model) -> Event | None:
-        """Update the memory of waiting robots, then apply the rules above."""
+    def remember_waiting(self, s: SystemState) -> None:
+        """Memory for rule 5: since when each robot stands on its cell while wanting to move."""
         self.moves_count += 1
         for i, r in enumerate(s.robots):
             if r.goal is not None and len(r.held) == 1:
@@ -117,6 +117,10 @@ class BaselinePolicy:
                     self.waiting[i] = (r.held[0], self.moves_count)
             else:
                 self.waiting.pop(i, None)
+
+    def choose(self, s: SystemState, candidates: list[Event], model: Model) -> Event | None:
+        """Update the memory of waiting robots, then apply the rules above."""
+        self.remember_waiting(s)
         # rule 1
         for e in candidates:
             if type(e) in [Load, Unload, Charge]:
@@ -156,4 +160,71 @@ class BaselinePolicy:
         if enters:
             return min(enters, key=lambda e: (self.waiting[e.robot][1], e.robot))
 
+        return None
+
+
+class ProposedPolicy(BaselinePolicy):
+    """Priority rules of the proposal (Sec. 2.7, issue #16). Work in progress: R3 and R4 so far.
+
+    R3  Order assignment: the oldest order goes to the robot nearest to its pick-up station
+        (smallest delta(pos_i, p_o)) among the robots with battery >= b_low that may take it,
+        instead of a random one.
+    R4  Charging policy: an idle robot without an order that is not on a charger and has
+        battery < b_opp goes to a free charger (opportunistic charging). Below b_low it already
+        goes there in the baseline.
+
+    Each rule can be switched off (r3=False, r4=False) for the ablation in issue #18. Everything
+    else, and the rules R1, R2, R5 that are not done yet, is the baseline policy.
+    """
+
+    def __init__(
+        self, b_low: int, b_opp: int, seed: int = 0, r3: bool = True, r4: bool = True
+    ) -> None:
+        super().__init__(b_low, seed)
+        self.b_opp = b_opp
+        self.r3 = r3
+        self.r4 = r4
+
+    def choose(self, s: SystemState, candidates: list[Event], model: Model) -> Event | None:
+        """Rule 1 of the baseline first, then R3 and R4, then the rest of the baseline."""
+        starts_operation = any(type(e) in (Load, Unload, Charge) for e in candidates)
+        if not starts_operation:
+            e = None
+            if self.r3:
+                e = self.nearest_robot(s, candidates, model)
+            if e is None and self.r4:
+                e = self.charge_when_idle(s, candidates, model)
+            if e is not None:
+                self.remember_waiting(s)
+                return e
+        return super().choose(s, candidates, model)
+
+    def nearest_robot(self, s: SystemState, candidates: list[Event], model: Model) -> Event | None:
+        """R3: Assign the oldest order that some robot may take to the nearest such robot."""
+        for o in s.queue:  # FIFO: the oldest order first
+            robots = [
+                e.robot
+                for e in candidates
+                if type(e) is Assign and e.order == o and s.robots[e.robot].battery >= self.b_low
+            ]
+            if robots:
+                nearest = min(robots, key=lambda i: (model.routes.delta(pos(s, i), o.pickup), i))
+                return Assign(nearest, o)
+        return None
+
+    def charge_when_idle(
+        self, s: SystemState, candidates: list[Event], model: Model
+    ) -> Event | None:
+        """R4: Dispatch an idle robot with battery < b_opp to a free charger."""
+        for e in candidates:
+            if type(e) is not Dispatch or e.goal not in model.layout.chargers:
+                continue
+            r = s.robots[e.robot]
+            if (
+                r.mode is Mode.IDLE
+                and r.order is None
+                and r.held[0] not in model.layout.chargers
+                and r.battery < self.b_opp
+            ):
+                return e
         return None

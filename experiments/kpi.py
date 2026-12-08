@@ -3,6 +3,7 @@
     python -m experiments.kpi scenarios/default.yaml                 # print the KPIs of a run
     python -m experiments.kpi scenarios/default.yaml --seed 7 --json kpis.json
     python -m experiments.kpi --log run.csv                          # KPIs of a saved CSV log
+    python -m experiments.kpi scenarios/default.yaml --policy proposed   # the other policy
 
 Per run:
     throughput    delivered orders per hour
@@ -174,6 +175,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("scenario", type=Path, nargs="?", help="scenario YAML file to simulate")
     parser.add_argument("--seed", type=int, help="override the seed of the scenario file")
+    parser.add_argument(
+        "--policy", choices=["baseline", "proposed"], help="override the policy of the file"
+    )
     parser.add_argument("--log", type=Path, help="read a CSV log instead of simulating")
     parser.add_argument("--json", type=Path, help="also write the KPIs to this JSON file")
     args = parser.parse_args(argv)
@@ -186,6 +190,8 @@ def main(argv: list[str] | None = None) -> None:
         sc = load_scenario(args.scenario)
         if args.seed is not None:
             sc = dataclasses.replace(sc, seed=args.seed)
+        if args.policy is not None:
+            sc = dataclasses.replace(sc, policy=args.policy)
         result, _ = run_scenario(sc)
         k = compute_kpis(result.log, duration=result.time, n_robots=len(result.state.robots))
     else:
