@@ -60,6 +60,18 @@ python experiments/animate.py --replay run.csv --speed 20   # ... and animate it
 
 The replay needs `--map <layout>` if the scenario does not use `warehouse_15x8`.
 
+### KPIs of a run
+
+```bash
+python -m experiments.kpi scenarios/default.yaml                  # table of KPIs
+python -m experiments.kpi scenarios/default.yaml --json kpis.json # ... and a JSON summary
+python -m experiments.kpi --log run.csv                           # KPIs of a saved CSV log
+```
+
+Per run: throughput (orders/h), mean and max lead time (order -> unloaded). Per robot: time
+driving, blocked (waiting for a cell), loading/unloading, charging, and utilisation (share of the
+time with an order). See [`experiments/kpi.py`](experiments/kpi.py).
+
 ### Run the simulator
 
 ```bash
